@@ -1,0 +1,13 @@
+*
+!pyproject.toml
+!uv.lock
+!app/
+!app/**
+!tests/
+!tests/**
+!docs/
+docs/**
+!docs/eval/
+!docs/eval/cases.jsonl
+!docs/openapi.yaml
+**/__pycache__

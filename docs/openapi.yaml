@@ -1,0 +1,212 @@
+openapi: 3.1.0
+info:
+  title: WSKZ Message Router
+  version: 1.1.0
+  description: Submit a message with an address for replies. Retain the request ID for support.
+paths:
+  /api/v1/messages:
+    post:
+      operationId: routeMessage
+      summary: Submit a message
+      description: Each request is independent. Repeating a request can produce duplicate mail.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Message'
+            example:
+              email: jan.nowak@example.com
+              message: Nie działa mi komputer
+      responses:
+        '200':
+          description: Message accepted for delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                status: accepted
+        '415':
+          description: Expected application/json
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        enum: [unsupported_media_type]
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                code: unsupported_media_type
+        '422':
+          description: Malformed JSON or invalid request fields
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        enum: [invalid_request]
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                code: invalid_request
+        '502':
+          description: Submission failed or its outcome could not be confirmed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        enum: [submission_failed, delivery_unknown]
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                code: submission_failed
+        '503':
+          description: Service temporarily unavailable
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        enum: [service_unavailable]
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                code: service_unavailable
+        '504':
+          description: Request timed out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        enum: [request_timeout]
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                code: request_timeout
+        '500':
+          description: Unexpected application failure
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        enum: [internal_error]
+              example:
+                request_id: 6ac8a738-56cf-4e8d-a6aa-61b92faf8925
+                code: internal_error
+  /health/live:
+    get:
+      operationId: liveness
+      summary: Check API liveness
+      responses:
+        '200':
+          description: The API process is responsive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Live'
+  /health/ready:
+    get:
+      operationId: readiness
+      summary: Check service readiness
+      responses:
+        '200':
+          description: Service ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '503':
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotReady'
+components:
+  schemas:
+    Message:
+      type: object
+      additionalProperties: false
+      required: [email, message]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          pattern: '^[^@]+@[^@]+$'
+          not:
+            pattern: '[^!-~]|[<>,]'
+          description: One ASCII email address without display name, whitespace or control characters.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '\S'
+          not:
+            pattern: '\u0000'
+          description: Unicode text containing at least one non-whitespace character. NUL is forbidden.
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [request_id, status]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: accepted
+    Error:
+      type: object
+      additionalProperties: false
+      required: [request_id, code]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          enum:
+            - unsupported_media_type
+            - invalid_request
+            - submission_failed
+            - delivery_unknown
+            - service_unavailable
+            - request_timeout
+            - internal_error
+    Live:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, const: alive}
+    Ready:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, const: ready}
+    NotReady:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, const: not_ready}

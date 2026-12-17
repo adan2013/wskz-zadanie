@@ -1,0 +1,87 @@
+services:
+  ollama:
+    image: ollama/ollama@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_CONTEXT_LENGTH: "8192"
+    volumes:
+      - models:/root/.ollama
+    networks: [inference]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+
+  mailpit:
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [mail]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+
+  model-init:
+    build: .
+    command: python -m app.model_init
+    environment:
+      ROUTING_MODE: ${ROUTING_MODE-qwen}
+    networks: [inference]
+    depends_on:
+      ollama: {condition: service_healthy}
+
+  api:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ROUTING_MODE: ${ROUTING_MODE-qwen}
+      BASAL_CONFIDENCE_THRESHOLD: ${BASAL_CONFIDENCE_THRESHOLD-0.50}
+    networks: [inference, mail]
+    depends_on:
+      model-init: {condition: service_completed_successfully}
+      mailpit: {condition: service_healthy}
+      ollama: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+
+  ready:
+    build: .
+    command: ["python", "-c", "print('Ready on http://127.0.0.1:8000/api/v1/docs')"]
+    network_mode: none
+    depends_on:
+      api: {condition: service_healthy}
+
+  evaluate:
+    build: .
+    profiles: [tools]
+    command: python -m app.evaluate --split all
+    environment:
+      BASAL_CONFIDENCE_THRESHOLD: ${BASAL_CONFIDENCE_THRESHOLD-0.50}
+      REVISION: ${REVISION-unknown}
+      OLLAMA_IMAGE: ollama/ollama@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+      PYTHON_IMAGE: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    networks: [inference]
+    volumes:
+      - ./docs/eval:/router/docs/eval:ro
+      - ./docs/results:/router/docs/results
+
+  test:
+    profiles: [tools]
+    build:
+      context: .
+      target: test
+    network_mode: none
+
+networks:
+  inference:
+  mail:
+
+volumes:
+  models:
